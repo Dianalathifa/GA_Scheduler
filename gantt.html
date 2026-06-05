@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GA Scheduler — Gantt Chart Produksi</title>
+
+<!-- vis-timeline -->
+<link  href="https://cdnjs.cloudflare.com/ajax/libs/vis-timeline/7.7.3/vis-timeline-graph2d.min.css" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vis-timeline/7.7.3/vis-timeline-graph2d.min.js"></script>
+
+<style>
+/* ── RESET & BASE ─────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', sans-serif; font-size: 13px;
+       background: #f0f2f5; color: #333; }
+
+/* ── LAYOUT ───────────────────────────────────────────── */
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+.header { background: #1a3c6e; color: #fff; padding: 10px 16px;
+          display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.header h1 { font-size: 15px; font-weight: 600; }
+.header .subtitle { font-size: 11px; color: #a8c4e8; margin-left: auto; }
+
+/* ── TABS SKENARIO ────────────────────────────────────── */
+.tab-bar { display: flex; gap: 4px; padding: 8px 12px 0;
+           background: #fff; border-bottom: 2px solid #e0e0e0; flex-shrink: 0; }
+.tab { padding: 6px 14px; border-radius: 6px 6px 0 0; cursor: pointer;
+       font-size: 12px; font-weight: 600; border: 1px solid #ddd;
+       border-bottom: none; background: #f5f5f5; color: #666; }
+.tab:hover { background: #e8f0fe; color: #1a3c6e; }
+.tab.active { background: #1a3c6e; color: #fff; border-color: #1a3c6e; }
+.tab .badge { display: inline-block; background: #ff4757;
+              color: #fff; border-radius: 10px; padding: 1px 6px;
+              font-size: 10px; margin-left: 4px; }
+
+/* ── FILTER PANEL ─────────────────────────────────────── */
+.filter-bar { background: #fff; padding: 8px 12px;
+              border-bottom: 1px solid #e0e0e0; flex-shrink: 0;
+              display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.filter-group { display: flex; flex-direction: column; gap: 3px; }
+.filter-group label { font-size: 11px; color: #666; font-weight: 600; }
+.filter-group select, .filter-group input {
+    padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px;
+    font-size: 12px; min-width: 120px; }
+.filter-group select[multiple] { height: 58px; }
+.btn { padding: 5px 12px; border: none; border-radius: 4px; cursor: pointer;
+       font-size: 12px; font-weight: 600; }
+.btn-primary   { background: #1a3c6e; color: #fff; }
+.btn-secondary { background: #6c757d; color: #fff; }
+.btn-success   { background: #28a745; color: #fff; }
+.btn-danger    { background: #dc3545; color: #fff; }
+.btn-warning   { background: #ffc107; color: #333; }
+.btn:hover { opacity: 0.88; }
+
+/* ── GANTT CONTAINER ──────────────────────────────────── */
+.gantt-wrap { flex: 1; overflow: hidden; padding: 8px; }
+#gantt-container { width: 100%; height: 100%;
+                   border: 1px solid #d0d7e0; border-radius: 6px;
+                   background: #fff; overflow: hidden; }
+
+/* ── TOOLTIP / POPUP ──────────────────────────────────── */
+.popup { position: fixed; z-index: 9999; background: #fff;
+         border: 1px solid #ccc; border-radius: 8px;
+         box-shadow: 0 4px 20px rgba(0,0,0,.15);
+         padding: 12px 14px; min-width: 260px; max-width: 320px; }
+.popup h3 { font-size: 13px; color: #1a3c6e; margin-bottom: 8px; }
+.popup table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.popup td { padding: 2px 6px 2px 0; }
+.popup td:first-child { color: #666; white-space: nowrap; }
+.popup .popup-actions { display: flex; gap: 6px; margin-top: 10px; }
+.popup .close-btn { position: absolute; top: 8px; right: 10px;
+                    cursor: pointer; color: #999; font-size: 16px; }
+
+/* ── STATUS BAR ───────────────────────────────────────── */
+.status-bar { background: #fff; border-top: 1px solid #e0e0e0;
+              padding: 5px 12px; font-size: 11px; color: #666;
+              display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+.status-bar .dot { width: 8px; height: 8px; border-radius: 50%;
+                   display: inline-block; margin-right: 4px; }
+.legend-item { display: flex; align-items: center; gap: 4px; }
+
+/* ── VIS OVERRIDES ────────────────────────────────────── */
+.vis-item { border-radius: 4px !important; font-size: 11px !important;
+            border-width: 2px !important; }
+.vis-item.vis-selected { box-shadow: 0 0 0 3px rgba(26,60,110,.4) !important; }
+.vis-item .vis-item-content { padding: 1px 6px !important; }
+
+/* Warna per jenis proses */
+.proc-belah    { background: #adb5bd !important; border-color: #868e96 !important; color:#333 !important; }
+.proc-cetak    { background: #4dabf7 !important; border-color: #1c7ed6 !important; }
+.proc-laminasi { background: #51cf66 !important; border-color: #2f9e44 !important; }
+.proc-hotprint { background: #ffd43b !important; border-color: #f08c00 !important; color:#333 !important; }
+.proc-diecut   { background: #ff6b6b !important; border-color: #c92a2a !important; }
+.proc-lem      { background: #ff922b !important; border-color: #d9480f !important; }
+.proc-qcpack   { background: #9775fa !important; border-color: #6741d9 !important; }
+.proc-subkon   { background: repeating-linear-gradient(
+                   45deg, #ced4da, #ced4da 4px, #f8f9fa 4px, #f8f9fa 8px
+                 ) !important; border-color: #6c757d !important; color:#333 !important; }
+.proc-default  { background: #74c0fc !important; border-color: #4dabf7 !important; }
+
+/* VVIP: border merah tebal */
+.is-vvip { border-width: 3px !important; box-shadow: 0 0 0 2px #ff4757 !important; }
+/* Locked: lebih gelap */
+.is-locked { filter: brightness(0.75) !important; }
+/* Terlambat: strip merah di bawah */
+.is-late::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+                  height: 3px; background: #dc3545; border-radius: 0 0 2px 2px; }
+.vis-item { position: relative; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- HEADER -->
+  <div class="header">
+    <h1>🏭 GA Scheduler — Gantt Chart Produksi</h1>
+    <span class="subtitle" id="batch-info">Memuat data...</span>
+    <button class="btn btn-warning" onclick="triggerGA()">⚡ Jalankan GA (Baru)</button>
+    <button class="btn btn-info"    id="btn-rerun" onclick="rerunGA()" disabled
+            title="Pertahankan proses yang sudah dikunci PPIC, GA hanya mengoptimasi sisanya"
+            style="background:#6f42c1;color:#fff">
+      🔒 Re-run GA (Pertahankan Kunci)
+    </button>
+    <button class="btn btn-success" id="btn-confirm" onclick="confirmScenario()" disabled>
+      ✅ Terapkan Skenario Ini
+    </button>
+  </div>
+
+  <!-- TABS SKENARIO -->
+  <div class="tab-bar" id="tab-bar">
+    <div class="tab" data-scenario="SCN-1"  onclick="switchTab('SCN-1')">SCN-1 Efisiensi</div>
+    <div class="tab" data-scenario="SCN-2A" onclick="switchTab('SCN-2A')">SCN-2A Lembur+Minggu</div>
+    <div class="tab" data-scenario="SCN-2B" onclick="switchTab('SCN-2B')">SCN-2B Lembur Biasa</div>
+    <div class="tab" data-scenario="SCN-3"  onclick="switchTab('SCN-3')">SCN-3 Subkon</div>
+  </div>
+
+  <!-- FILTER PANEL -->
+  <div class="filter-bar">
+    <div class="filter-group">
+      <label>Mesin</label>
+      <select id="filter-machine" multiple onchange="applyFilter()">
+        <option value="">Semua Mesin</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label>Jenis Proses</label>
+      <select id="filter-process" multiple onchange="applyFilter()">
+        <option value="">Semua Proses</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label>No WO</label>
+      <input type="text" id="filter-wo" placeholder="Ketik No WO..." oninput="applyFilter()"/>
+    </div>
+    <div class="filter-group">
+      <label>Dari Tanggal</label>
+      <input type="date" id="filter-date-from" onchange="applyFilter()"/>
+    </div>
+    <div class="filter-group">
+      <label>Sampai Tanggal</label>
+      <input type="date" id="filter-date-to" onchange="applyFilter()"/>
+    </div>
+    <button class="btn btn-secondary" onclick="resetFilter()">Reset</button>
+  </div>
+
+  <!-- GANTT -->
+  <div class="gantt-wrap">
+    <div id="gantt-container"></div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div class="status-bar">
+    <span class="legend-item"><span class="dot" style="background:#4dabf7"></span>Cetak</span>
+    <span class="legend-item"><span class="dot" style="background:#51cf66"></span>Laminasi</span>
+    <span class="legend-item"><span class="dot" style="background:#ffd43b"></span>Hotprint</span>
+    <span class="legend-item"><span class="dot" style="background:#ff6b6b"></span>Die Cut</span>
+    <span class="legend-item"><span class="dot" style="background:#ff922b"></span>Lem</span>
+    <span class="legend-item"><span class="dot" style="background:#9775fa"></span>QC/Pack</span>
+    <span class="legend-item"><span class="dot" style="background:#adb5bd"></span>Belah/Prep</span>
+    <span style="margin-left:auto;font-style:italic" id="status-msg">Siap</span>
+  </div>
+</div>
+
+<!-- POPUP DETAIL -->
+<div class="popup" id="popup" style="display:none">
+  <span class="close-btn" onclick="closePopup()">×</span>
+  <h3 id="popup-title">Detail Proses</h3>
+  <table id="popup-table"></table>
+  <div class="popup-actions" id="popup-actions"></div>
+</div>
+
+<script>
+// ============================================================
+// KONFIGURASI
+// ============================================================
+const API_BASE = './ga_api.php';
+const PPIC_USER = 'ppic'; // Bisa di-inject dari Scriptcase
+
+// Peta warna berdasarkan nama proses (lowercase keyword match)
+const PROCESS_COLORS = {
+  'belah': 'proc-belah',
+  'persiap': 'proc-belah',
+  'cetak': 'proc-cetak',
+  'print': 'proc-cetak',
+  'offset': 'proc-cetak',
+  'laminasi': 'proc-laminasi',
+  'laminas': 'proc-laminasi',
+  'hotprint': 'proc-hotprint',
+  'foil': 'proc-hotprint',
+  'hot': 'proc-hotprint',
+  'die cut': 'proc-diecut',
+  'diecut': 'proc-diecut',
+  'cutting': 'proc-diecut',
+  'lem': 'proc-lem',
+  'gluing': 'proc-lem',
+  'glue': 'proc-lem',
+  'qc': 'proc-qcpack',
+  'pack': 'proc-qcpack',
+  'packing': 'proc-qcpack',
+};
+
+// ============================================================
+// STATE
+// ============================================================
+let timeline = null;
+let allItems = [];
+let allGroups = [];
+let currentBatchId = null;
+let currentScenario = null;
+let batches = {};        // scenario_id → batch row
+let filterOptions = {};
+
+// ============================================================
+// INISIALISASI
+// ============================================================
+document.addEventListener('DOMContentLoaded', () => {
+  loadBatches().then(() => {
+    // Pilih tab pertama yang punya data
+    const first = Object.keys(batches)[0];
+    if (first) switchTab(first);
+  });
+});
+
+async function loadBatches() {
+  const res = await api('get_batches');
+  if (!res || res.status !== 'ok') return;
+
+  batches = {};
+  for (const b of res.data) {
+    if (!batches[b.scenario_id]) batches[b.scenario_id] = b;
+  }
+
+  // Update tab badges
+  document.querySelectorAll('.tab').forEach(tab => {
+    const scn = tab.dataset.scenario;
+    const b = batches[scn];
+    tab.querySelector('.badge')?.remove();
+    if (b) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = b.total_late_wo > 0 ? `${b.total_late_wo} late` : '✓';
+      badge.style.background = b.total_late_wo > 0 ? '#ff4757' : '#28a745';
+      tab.appendChild(badge);
+    }
+  });
+}
+
+// ============================================================
+// TAB SWITCHING
+// ============================================================
+async function switchTab(scenario) {
+  currentScenario = scenario;
+
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.scenario === scenario);
+  });
+
+  const batch = batches[scenario];
+  if (!batch) {
+    setStatus(`Belum ada data untuk ${scenario}. Jalankan GA terlebih dahulu.`);
+    renderEmpty();
+    document.getElementById('btn-confirm').disabled = true;
+    return;
+  }
+
+  currentBatchId = batch.ga_batch_id;
+
+  document.getElementById('batch-info').textContent =
+    `${batch.batch_code} | Fitness: ${parseFloat(batch.fitness_score).toFixed(1)} | ` +
+    `${batch.total_wo} WO | ${batch.total_late_wo} terlambat | Run: ${batch.run_at}`;
+
+  document.getElementById('btn-confirm').disabled = (batch.status === 'CONFIRMED');
+
+  // Cek jumlah proses terkunci untuk aktifkan tombol Re-run
+  updateRerunButton(batch.ga_batch_id);
+
+  // Load filter options
+  const fRes = await api(`get_filter_options&batch_id=${currentBatchId}`);
+  if (fRes && fRes.status === 'ok') {
+    filterOptions = fRes.data;
+    populateFilters(fRes.data);
+  }
+
+  await loadSchedule();
+}
+
+// ============================================================
+// LOAD SCHEDULE & RENDER GANTT
+// ============================================================
+async function loadSchedule() {
+  if (!currentBatchId) return;
+  setStatus('Memuat jadwal...');
+
+  const params = buildFilterParams();
+  const res = await api(`get_schedule&batch_id=${currentBatchId}${params}`);
+
+  if (!res || res.status !== 'ok') {
+    setStatus('Gagal memuat jadwal');
+    return;
+  }
+
+  renderGantt(res.data);
+}
+
+function renderGantt(rows) {
+  const container = document.getElementById('gantt-container');
+
+  // Bangun groups (per mesin)
+  const machineMap = {};
+  for (const r of rows) {
+    if (r.machine_id && !machineMap[r.machine_id]) {
+      machineMap[r.machine_id] = r.machine_name || `Mesin #${r.machine_id}`;
+    }
+  }
+  // Mesin tanpa machine_id (subkon)
+  const hasSubkon = rows.some(r => !r.machine_id && r.is_subkon);
+  if (hasSubkon) machineMap['subkon'] = '🔄 Subkon / Vendor';
+
+  allGroups = Object.entries(machineMap).map(([id, name]) => ({
+    id: id === 'subkon' ? 'subkon' : parseInt(id),
+    content: `<span style="font-size:11px;font-weight:600">${name}</span>`,
+  }));
+
+  // Bangun items (per proses)
+  allItems = rows.map(r => {
+    const groupId = r.machine_id ? parseInt(r.machine_id) : 'subkon';
+    const cls     = getProcessClass(r);
+    const label   = buildLabel(r);
+
+    return {
+      id:        r.ga_sch_id,
+      group:     groupId,
+      start:     new Date(r.start_plan),
+      end:       new Date(r.end_plan),
+      content:   label,
+      className: cls,
+      title:     '', // tooltip via custom popup
+      editable:  { updateTime: r.is_locked == 0, updateGroup: false, remove: false },
+      _raw:      r,   // simpan data asli untuk popup
+    };
+  });
+
+  // Tentukan window awal
+  const starts = rows.map(r => new Date(r.start_plan)).filter(Boolean);
+  const ends   = rows.map(r => new Date(r.end_plan)).filter(Boolean);
+  const minDate = starts.length ? new Date(Math.min(...starts)) : new Date();
+  const maxDate = ends.length   ? new Date(Math.max(...ends))   : new Date();
+  minDate.setDate(minDate.getDate() - 1);
+  maxDate.setDate(maxDate.getDate() + 1);
+
+  const groupsDS = new vis.DataSet(allGroups);
+  const itemsDS  = new vis.DataSet(allItems);
+
+  const options = {
+    stack: true,
+    groupOrder: 'content',
+    editable: { updateTime: true, updateGroup: false, remove: false },
+    snap: null,   // bebas drop di mana saja (warning via onMove)
+    start: minDate,
+    end:   maxDate,
+    zoomMin: 1000 * 60 * 60,         // zoom min 1 jam
+    zoomMax: 1000 * 60 * 60 * 24 * 60, // zoom max 60 hari
+    orientation: { axis: 'top' },
+    locale: 'id',
+    tooltip: { followMouse: true, overflowMethod: 'cap' },
+    // Callback drag
+    onMove: onItemMove,
+    onMoving: onItemMoving,
+  };
+
+  if (timeline) {
+    timeline.destroy();
+  }
+
+  timeline = new vis.Timeline(container, itemsDS, groupsDS, options);
+
+  // Klik item → popup detail
+  timeline.on('click', (props) => {
+    if (props.item !== null) {
+      const item = itemsDS.get(props.item);
+      if (item) showPopup(item._raw, props.event);
+    } else {
+      closePopup();
+    }
+  });
+
+  setStatus(`${rows.length} proses ditampilkan | Drag bar untuk geser | Klik untuk detail`);
+}
+
+function renderEmpty() {
+  if (timeline) { timeline.destroy(); timeline = null; }
+  document.getElementById('gantt-container').innerHTML =
+    '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#999;font-size:14px">' +
+    'Belum ada data simulasi. Klik "Jalankan GA" untuk memulai.</div>';
+}
+
+// ============================================================
+// DRAG & DROP CALLBACKS
+// ============================================================
+function onItemMoving(item, cb) {
+  // Tidak ada hard block — warning muncul setelah drop
+  cb(item);
+}
+
+async function onItemMove(item, cb) {
+  const newStart = item.start.toISOString().slice(0,19).replace('T',' ');
+  const newEnd   = item.end  .toISOString().slice(0,19).replace('T',' ');
+
+  // Warning jika hari Minggu
+  const dow = item.start.getDay(); // 0=Minggu
+  if (dow === 0) {
+    if (!confirm(`⚠️ PERHATIAN: Proses ini dijadwalkan di hari Minggu (${newStart}).\nLanjutkan?`)) {
+      cb(null); // Batalkan drag
+      return;
+    }
+  }
+
+  // Warning jika di luar jam kerja (bukan 07:30-16:30) — cek jam mulai
+  const hour = item.start.getHours();
+  const isShiftHours = (hour >= 7 && hour < 22); // longgar
+  if (!isShiftHours) {
+    if (!confirm(`⚠️ PERHATIAN: Waktu mulai ${newStart} berada di luar jam kerja normal.\nLanjutkan?`)) {
+      cb(null);
+      return;
+    }
+  }
+
+  // Panggil API update
+  const res = await apiPost('update_slot', {
+    ga_sch_id:  item.id,
+    start_plan: newStart,
+    end_plan:   newEnd,
+    updated_by: PPIC_USER,
+  });
+
+  if (res && res.status === 'ok') {
+    cb(item); // konfirmasi perubahan
+    // Update _raw di item
+    const dsItem = timeline.itemSet.items[item.id];
+    if (dsItem) {
+      dsItem._raw.start_plan = newStart;
+      dsItem._raw.end_plan   = newEnd;
+    }
+    setStatus(`✓ Jadwal diupdate: ga_sch_id=${item.id}`);
+  } else {
+    alert(res?.message || 'Gagal update jadwal');
+    cb(null); // rollback
+  }
+}
+
+// ============================================================
+// POPUP DETAIL
+// ============================================================
+function showPopup(r, event) {
+  const popup = document.getElementById('popup');
+
+  document.getElementById('popup-title').textContent =
+    `${r.is_vvip == 1 ? '⭐ VVIP — ' : ''}${r.wo_no || 'WO-' + r.wo_id}`;
+
+  const rows = [
+    ['Proses',    r.process_name],
+    ['Mesin',     r.is_subkon == 1 ? `🔄 Subkon: ${r.subkon_vendor_name || '-'}` : r.machine_name],
+    ['Mulai',     r.start_plan],
+    ['Selesai',   r.end_plan],
+    ['Durasi',    r.duration_min + ' menit'],
+    ['Qty',       parseFloat(r.qty_plan).toLocaleString('id')],
+    ['Kec.',      parseFloat(r.qty_per_hour).toLocaleString('id') + '/jam'],
+    ['Duedate',   r.duedate || '-'],
+    ['Status',    buildStatusBadge(r)],
+  ];
+
+  let html = '';
+  for (const [k,v] of rows) {
+    html += `<tr><td>${k}</td><td><strong>${v || '-'}</strong></td></tr>`;
+  }
+  document.getElementById('popup-table').innerHTML = html;
+
+  // Tombol aksi
+  const lockLabel = r.is_locked == 1 ? '🔓 Buka Kunci' : '🔒 Kunci Posisi';
+  document.getElementById('popup-actions').innerHTML = `
+    <button class="btn btn-secondary" style="font-size:11px"
+      onclick="toggleLock(${r.ga_sch_id}, ${r.is_locked == 1 ? 0 : 1})">
+      ${lockLabel}
+    </button>
+    <button class="btn btn-secondary" style="font-size:11px" onclick="closePopup()">Tutup</button>
+  `;
+
+  // Posisi popup
+  const x = Math.min(event.clientX + 8, window.innerWidth  - 330);
+  const y = Math.min(event.clientY + 8, window.innerHeight - 200);
+  popup.style.left    = x + 'px';
+  popup.style.top     = y + 'px';
+  popup.style.display = 'block';
+}
+
+function closePopup() {
+  document.getElementById('popup').style.display = 'none';
+}
+
+function buildStatusBadge(r) {
+  let badges = [];
+  if (r.is_vvip    == 1) badges.push('<span style="color:#ff4757">⭐ VVIP</span>');
+  if (r.is_locked  == 1) badges.push('<span style="color:#e67700">🔒 Terkunci</span>');
+  if (r.is_late    == 1) badges.push('<span style="color:#dc3545">⚠ Terlambat</span>');
+  if (r.is_overtime== 1) badges.push('<span style="color:#6f42c1">⏰ Lembur</span>');
+  if (r.is_sunday  == 1) badges.push('<span style="color:#e67700">📅 Minggu</span>');
+  if (r.is_subkon  == 1) badges.push('<span style="color:#0ca678">🔄 Subkon</span>');
+  return badges.length ? badges.join(' ') : '✓ Normal';
+}
+
+// ============================================================
+// LOCK / UNLOCK
+// ============================================================
+async function toggleLock(gaSchId, newLocked) {
+  const res = await apiPost('lock_slot', {
+    ga_sch_id: gaSchId,
+    is_locked: newLocked,
+    locked_by: PPIC_USER,
+  });
+
+  if (res && res.status === 'ok') {
+    closePopup();
+    await loadSchedule(); // refresh gantt
+    await updateRerunButton(currentBatchId); // update badge count
+    setStatus(`✓ ${newLocked ? 'Dikunci' : 'Dibuka'}: ga_sch_id=${gaSchId}`);
+  } else {
+    alert(res?.message || 'Gagal update lock');
+  }
+}
+
+// ============================================================
+// CONFIRM SKENARIO
+// ============================================================
+async function confirmScenario() {
+  if (!currentBatchId) return;
+
+  const b = batches[currentScenario];
+  const msg = `Anda akan menerapkan skenario ${currentScenario}.\n\n` +
+    `Batch: ${b?.batch_code}\n` +
+    `Total WO: ${b?.total_wo} | Terlambat: ${b?.total_late_wo}\n\n` +
+    `Ini akan mengisi start_plan & end_plan di prd_wo_process secara permanen.\nLanjutkan?`;
+
+  if (!confirm(msg)) return;
+
+  setStatus('Menerapkan skenario...');
+  document.getElementById('btn-confirm').disabled = true;
+
+  const res = await apiPost('confirm', {
+    ga_batch_id:  currentBatchId,
+    confirmed_by: PPIC_USER,
+  });
+
+  if (res && res.status === 'ok') {
+    alert(`✅ Skenario ${currentScenario} berhasil diterapkan!\n` +
+      `${res.data.updated_procs} proses telah diupdate ke prd_wo_process.`);
+    await loadBatches();
+    await switchTab(currentScenario);
+  } else {
+    alert('❌ Gagal: ' + (res?.message || 'Error tidak diketahui'));
+    document.getElementById('btn-confirm').disabled = false;
+  }
+}
+
+// ============================================================
+// UPDATE TOMBOL RE-RUN (cek jumlah locked items)
+// ============================================================
+async function updateRerunButton(batchId) {
+  const btnRerun = document.getElementById('btn-rerun');
+  if (!batchId) { btnRerun.disabled = true; return; }
+
+  const res = await api(`get_locked_count&batch_id=${batchId}`);
+  const count = res?.data?.locked_count ?? 0;
+
+  if (count > 0) {
+    btnRerun.disabled = false;
+    btnRerun.title    = `${count} proses terkunci akan dipertahankan. GA hanya optimasi sisanya.`;
+    btnRerun.textContent = `🔒 Re-run GA (${count} terkunci)`;
+  } else {
+    btnRerun.disabled = true;
+    btnRerun.textContent = '🔒 Re-run GA (Pertahankan Kunci)';
+    btnRerun.title = 'Kunci minimal 1 proses di Gantt terlebih dahulu';
+  }
+}
+
+// ============================================================
+// RE-RUN GA DENGAN LOCKED SLOTS SEBAGAI BLOCKER
+// ============================================================
+async function rerunGA() {
+  if (!currentBatchId) return;
+
+  const res = await api(`get_locked_count&batch_id=${currentBatchId}`);
+  const lockedCount = res?.data?.locked_count ?? 0;
+
+  if (lockedCount === 0) {
+    alert('Belum ada proses yang dikunci.\nKlik sebuah bar di Gantt → tombol "Kunci Posisi" terlebih dahulu.');
+    return;
+  }
+
+  const b = batches[currentScenario];
+  const msg =
+    `RE-RUN GA dengan ${lockedCount} proses terkunci\n\n` +
+    `Batch referensi : ${b?.batch_code}\n` +
+    `Skenario        : ${currentScenario}\n\n` +
+    `Proses yang sudah dikunci (🔒) TIDAK akan digeser.\n` +
+    `GA hanya mengoptimasi proses yang belum dikunci.\n\n` +
+    `Lanjutkan?`;
+
+  if (!confirm(msg)) return;
+
+  setStatus('Menjalankan Re-run GA di background...');
+  document.getElementById('btn-rerun').disabled = true;
+
+  const apiRes = await apiPost('rerun_engine', {
+    base_batch_id : currentBatchId,
+    scenario      : currentScenario,
+    run_by        : PPIC_USER,
+  });
+
+  if (apiRes && apiRes.status === 'ok') {
+    alert(
+      `⚡ Re-run GA dimulai!\n\n` +
+      `${apiRes.data.locked_count} proses terkunci dipertahankan.\n` +
+      `Refresh halaman dalam 1-2 menit untuk melihat hasil baru.`
+    );
+    setStatus(`Re-run GA berjalan... (${apiRes.data.locked_count} slot terkunci dipertahankan)`);
+  } else {
+    alert('❌ Gagal: ' + (apiRes?.message || 'Error tidak diketahui'));
+    document.getElementById('btn-rerun').disabled = false;
+  }
+}
+
+// ============================================================
+// TRIGGER GA ENGINE (fresh run tanpa base batch)
+// ============================================================
+async function triggerGA() {
+  const scenario = prompt(
+    'Jalankan skenario:\nSCN-1 | SCN-2A | SCN-2B | SCN-3 | all',
+    'all'
+  );
+  if (!scenario) return;
+
+  setStatus('Menjalankan GA di background...');
+  const res = await apiPost('run_engine', { scenario, run_by: PPIC_USER });
+
+  if (res && res.status === 'ok') {
+    alert('⚡ GA Engine berjalan di background.\nRefresh halaman dalam beberapa menit untuk melihat hasil.');
+  } else {
+    alert('❌ Gagal trigger: ' + (res?.message || 'Error'));
+  }
+}
+
+// ============================================================
+// FILTER
+// ============================================================
+function populateFilters(opts) {
+  const machSel = document.getElementById('filter-machine');
+  const procSel = document.getElementById('filter-process');
+
+  // Reset
+  machSel.innerHTML = '<option value="">Semua Mesin</option>';
+  procSel.innerHTML = '<option value="">Semua Proses</option>';
+
+  for (const m of (opts.machines || [])) {
+    machSel.innerHTML += `<option value="${m.machine_id}">${m.machine_name}</option>`;
+  }
+  for (const p of (opts.processes || [])) {
+    procSel.innerHTML += `<option value="${p.process_id}">${p.process_name}</option>`;
+  }
+}
+
+function buildFilterParams() {
+  let params = '';
+
+  const machines = Array.from(document.getElementById('filter-machine').selectedOptions)
+    .map(o => o.value).filter(v => v);
+  machines.forEach(m => params += `&machines[]=${m}`);
+
+  const procs = Array.from(document.getElementById('filter-process').selectedOptions)
+    .map(o => o.value).filter(v => v);
+  procs.forEach(p => params += `&process_ids[]=${p}`);
+
+  const woNo = document.getElementById('filter-wo').value.trim();
+  if (woNo) params += `&wo_no=${encodeURIComponent(woNo)}`;
+
+  const df = document.getElementById('filter-date-from').value;
+  if (df) params += `&date_from=${df}`;
+
+  const dt = document.getElementById('filter-date-to').value;
+  if (dt) params += `&date_to=${dt}`;
+
+  return params;
+}
+
+function applyFilter() {
+  clearTimeout(applyFilter._timer);
+  applyFilter._timer = setTimeout(loadSchedule, 400);
+}
+
+function resetFilter() {
+  document.getElementById('filter-machine').selectedIndex   = -1;
+  document.getElementById('filter-process').selectedIndex   = -1;
+  document.getElementById('filter-wo').value                = '';
+  document.getElementById('filter-date-from').value         = '';
+  document.getElementById('filter-date-to').value           = '';
+  loadSchedule();
+}
+
+// ============================================================
+// HELPERS: WARNA & LABEL
+// ============================================================
+function getProcessClass(r) {
+  let cls = 'proc-default';
+
+  if (r.is_subkon == 1) {
+    return 'proc-subkon' + (r.is_vvip == 1 ? ' is-vvip' : '') + (r.is_locked == 1 ? ' is-locked' : '');
+  }
+
+  const name = (r.process_name || '').toLowerCase();
+  for (const [keyword, cssClass] of Object.entries(PROCESS_COLORS)) {
+    if (name.includes(keyword)) { cls = cssClass; break; }
+  }
+
+  if (r.is_vvip   == 1) cls += ' is-vvip';
+  if (r.is_locked == 1) cls += ' is-locked';
+  if (r.is_late   == 1) cls += ' is-late';
+
+  return cls;
+}
+
+function buildLabel(r) {
+  const lock = r.is_locked == 1 ? ' 🔒' : '';
+  const vvip = r.is_vvip   == 1 ? '⭐' : '';
+  const late = r.is_late   == 1 ? '⚠' : '';
+  return `${vvip}${late} ${r.wo_no || 'WO-'+r.wo_id} · ${r.process_name}${lock}`;
+}
+
+// ============================================================
+// API HELPERS
+// ============================================================
+async function api(actionAndParams) {
+  try {
+    const res = await fetch(`${API_BASE}?action=${actionAndParams}`);
+    return await res.json();
+  } catch (e) {
+    console.error('API Error:', e);
+    return null;
+  }
+}
+
+async function apiPost(action, body) {
+  try {
+    const res = await fetch(`${API_BASE}?action=${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return await res.json();
+  } catch (e) {
+    console.error('API Post Error:', e);
+    return null;
+  }
+}
+
+function setStatus(msg) {
+  document.getElementById('status-msg').textContent = msg;
+}
+</script>
+</body>
+</html>
